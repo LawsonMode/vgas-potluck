@@ -74,8 +74,7 @@
   button:disabled{opacity:.6;cursor:wait}
   .msg{min-height:1.2em;font-size:.9rem}
   .msg.err{color:#ff8fa3}.msg.ok{color:#8dffb4}
-  .banner{background:rgba(255,61,139,.15);border:1px dashed var(--pink);border-radius:12px;padding:10px 12px;font-size:.85rem;margin-top:16px}
-  .cats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+    .cats{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
   .cat{background:rgba(255,255,255,.05);border-radius:14px;padding:12px 14px;border:1px solid rgba(255,255,255,.1)}
   .cat h3{margin:0 0 8px;font-size:1rem;display:flex;justify-content:space-between;align-items:center}
   .count{font-size:.75rem;background:var(--pink);border-radius:999px;padding:2px 9px;color:#fff}
@@ -103,6 +102,7 @@
 
   <div class="card">
     <h2>What are you bringing?</h2>
+    <p class="sub" style="margin-top:-4px;font-size:.9rem">Fill this in, then text the result to the host. They add you to the list below.</p>
     <form id="f" autocomplete="off">
       <div class="row">
         <label>Your name
@@ -136,12 +136,10 @@
         <input name="notes" maxlength="140">
       </label>
       <input class="hp" name="website" tabindex="-1" aria-hidden="true">
-      <button id="go" type="submit">LOCK IT IN</button>
+      <button id="go" type="submit">GET MY SIGN-UP TEXT</button>
       <div id="msg" class="msg" role="status"></div>
     </form>
-    <div id="demo" class="banner" hidden>
-      Demo mode: entries only save in this browser, so other guests can't see them yet.
-    </div>
+  </div>
   </div>
 
   <div class="card">
@@ -154,10 +152,6 @@
 
 <script>
 /* ===== CONFIG ===== */
-// Paste your Firebase web config object here (see FIREBASE-SETUP.md).
-// Leave null for demo mode (entries stay in this browser only).
-const FIREBASE_CONFIG = null;
-
 // Drop image files into the repo and list them here to make them float too,
 // e.g. ['img/guest1.png']. Use images you have the rights to.
 const CUSTOM_IMAGES = [];
@@ -213,24 +207,11 @@ function buildSky(){
 }
 
 /* ===== DATA LAYER ===== */
-const LS_KEY='potluck-demo-entries';
-let fs=null, db=null;
-async function initFirebase(){
-  const base='https://www.gstatic.com/firebasejs/10.12.2/';
-  const app=await import(base+'firebase-app.js');
-  fs=await import(base+'firebase-firestore.js');
-  db=fs.getFirestore(app.initializeApp(FIREBASE_CONFIG));
-}
-function demoEntries(){
-  try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]')}catch(e){return []}
-}
-async function saveEntry(e){
-  if(!FIREBASE_CONFIG){
-    const a=demoEntries(); a.push(e);
-    try{localStorage.setItem(LS_KEY,JSON.stringify(a))}catch(_){}
-    return;
-  }
-  await fs.addDoc(fs.collection(db,'potluck'),{...e,created:fs.serverTimestamp()});
+// The list lives in data.json in the repo. The host edits it by hand.
+async function loadEntries(){
+  const r=await fetch('data.json?'+Date.now(),{cache:'no-store'});
+  if(!r.ok) throw new Error('load failed');
+  return r.json();
 }
 
 /* ===== RENDER ===== */
@@ -262,34 +243,26 @@ function render(entries){
   const heads=entries.reduce((n,e)=>n+1+(parseInt(e.guests,10)||0),0);
   document.getElementById('total').textContent='('+entries.length+' dish'+(entries.length===1?'':'es')+' · '+heads+' '+(heads===1?'person':'people')+' coming)';
 }
-function refresh(){ if(!FIREBASE_CONFIG) render(demoEntries()); } // live mode updates via onSnapshot
+async function refresh(){
+  try{render(await loadEntries())}
+  catch(e){document.getElementById('cats').textContent='Could not load the list. Try refreshing.'}
+}
 
 document.getElementById('f').addEventListener('submit',async ev=>{
   ev.preventDefault();
-  const f=ev.target, msg=document.getElementById('msg'), btn=document.getElementById('go');
+  const f=ev.target, msg=document.getElementById('msg');
   const fd=Object.fromEntries(new FormData(f));
   if(fd.website) return; // honeypot
-  const entry={name:fd.name.trim(),dish:fd.dish.trim(),category:fd.category,notes:(fd.notes||'').trim(),guests:Math.min(5,Math.max(0,parseInt(fd.guests,10)||0))};
-  if(!entry.name||!entry.dish) return;
-  btn.disabled=true; msg.className='msg'; msg.textContent='Saving...';
-  try{
-    await saveEntry(entry);
-    msg.className='msg ok'; msg.textContent='You\'re on the list. Don\'t flake.';
-    f.reset(); refresh();
-  }catch(e){
-    msg.className='msg err'; msg.textContent='Save failed. Try again in a sec.';
-  }finally{btn.disabled=false}
+  const g=Math.min(5,Math.max(0,parseInt(fd.guests,10)||0));
+  const txt='VGAs potluck: '+fd.name.trim()+' | '+fd.category+' | '+fd.dish.trim()+
+    ' | +'+g+(fd.notes.trim()?' | '+fd.notes.trim():'');
+  let copied=false;
+  try{await navigator.clipboard.writeText(txt);copied=true}catch(_){}
+  msg.className='msg ok';
+  msg.textContent=(copied?'Copied! ':'')+'Now text this to the host so you land on the list: '+txt;
 });
 
-document.getElementById('demo').hidden=!!FIREBASE_CONFIG;
-buildSky();
-if(FIREBASE_CONFIG){
-  initFirebase().then(()=>{
-    const q=fs.query(fs.collection(db,'potluck'),fs.orderBy('created'));
-    fs.onSnapshot(q,snap=>render(snap.docs.map(d=>d.data())),
-      ()=>{document.getElementById('cats').textContent='Could not load the list. Try refreshing.'});
-  }).catch(()=>{document.getElementById('cats').textContent='Could not connect. Try refreshing.'});
-} else refresh();
+buildSky(); refresh();
 </script>
 </body>
 </html>
