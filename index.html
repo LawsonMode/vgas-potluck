@@ -154,8 +154,9 @@
 
 <script>
 /* ===== CONFIG ===== */
-// Paste your Apps Script web app URL here. Leave '' for demo mode.
-const SCRIPT_URL = '';
+// Paste your Firebase web config object here (see FIREBASE-SETUP.md).
+// Leave null for demo mode (entries stay in this browser only).
+const FIREBASE_CONFIG = null;
 
 // Drop image files into the repo and list them here to make them float too,
 // e.g. ['img/guest1.png']. Use images you have the rights to.
@@ -213,24 +214,23 @@ function buildSky(){
 
 /* ===== DATA LAYER ===== */
 const LS_KEY='potluck-demo-entries';
-async function loadEntries(){
-  if(!SCRIPT_URL){
-    try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]')}catch(e){return []}
-  }
-  const r=await fetch(SCRIPT_URL,{cache:'no-store'});
-  const j=await r.json();
-  return j.entries||[];
+let fs=null, db=null;
+async function initFirebase(){
+  const base='https://www.gstatic.com/firebasejs/10.12.2/';
+  const app=await import(base+'firebase-app.js');
+  fs=await import(base+'firebase-firestore.js');
+  db=fs.getFirestore(app.initializeApp(FIREBASE_CONFIG));
+}
+function demoEntries(){
+  try{return JSON.parse(localStorage.getItem(LS_KEY)||'[]')}catch(e){return []}
 }
 async function saveEntry(e){
-  if(!SCRIPT_URL){
-    let a=[];try{a=JSON.parse(localStorage.getItem(LS_KEY)||'[]')}catch(_){}
-    a.push(e);try{localStorage.setItem(LS_KEY,JSON.stringify(a))}catch(_){}
+  if(!FIREBASE_CONFIG){
+    const a=demoEntries(); a.push(e);
+    try{localStorage.setItem(LS_KEY,JSON.stringify(a))}catch(_){}
     return;
   }
-  // text/plain avoids a CORS preflight, which Apps Script does not handle
-  const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(e)});
-  const j=await r.json();
-  if(!j.ok) throw new Error(j.error||'Save failed');
+  await fs.addDoc(fs.collection(db,'potluck'),{...e,created:fs.serverTimestamp()});
 }
 
 /* ===== RENDER ===== */
@@ -262,10 +262,7 @@ function render(entries){
   const heads=entries.reduce((n,e)=>n+1+(parseInt(e.guests,10)||0),0);
   document.getElementById('total').textContent='('+entries.length+' dish'+(entries.length===1?'':'es')+' · '+heads+' '+(heads===1?'person':'people')+' coming)';
 }
-async function refresh(){
-  try{render(await loadEntries())}
-  catch(e){document.getElementById('cats').textContent='Could not load the list. Try refreshing.'}
-}
+function refresh(){ if(!FIREBASE_CONFIG) render(demoEntries()); } // live mode updates via onSnapshot
 
 document.getElementById('f').addEventListener('submit',async ev=>{
   ev.preventDefault();
@@ -278,15 +275,21 @@ document.getElementById('f').addEventListener('submit',async ev=>{
   try{
     await saveEntry(entry);
     msg.className='msg ok'; msg.textContent='You\'re on the list. Don\'t flake.';
-    f.reset(); await refresh();
+    f.reset(); refresh();
   }catch(e){
     msg.className='msg err'; msg.textContent='Save failed. Try again in a sec.';
   }finally{btn.disabled=false}
 });
 
-document.getElementById('demo').hidden=!!SCRIPT_URL;
-buildSky(); refresh();
-if(SCRIPT_URL) setInterval(refresh,30000);
+document.getElementById('demo').hidden=!!FIREBASE_CONFIG;
+buildSky();
+if(FIREBASE_CONFIG){
+  initFirebase().then(()=>{
+    const q=fs.query(fs.collection(db,'potluck'),fs.orderBy('created'));
+    fs.onSnapshot(q,snap=>render(snap.docs.map(d=>d.data())),
+      ()=>{document.getElementById('cats').textContent='Could not load the list. Try refreshing.'});
+  }).catch(()=>{document.getElementById('cats').textContent='Could not connect. Try refreshing.'});
+} else refresh();
 </script>
 </body>
 </html>
