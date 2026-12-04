@@ -62,6 +62,14 @@
   }
   select option{color:#111}
   input:focus,select:focus,textarea:focus{outline:2px solid var(--cyan);outline-offset:1px}
+  .item{display:grid;gap:10px;grid-template-columns:1fr 2fr auto;align-items:end;
+    background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px;margin-bottom:10px}
+  .item .note{grid-column:1 / -1}
+  @media(max-width:560px){.item{grid-template-columns:1fr}}
+  .ghost{background:transparent;color:var(--cyan);box-shadow:none;border:1px dashed var(--cyan);padding:10px 14px}
+  .ghost:active{transform:none;box-shadow:none}
+  .rm{background:transparent;color:#ff8fa3;box-shadow:none;padding:10px 12px;font-size:1.1rem;line-height:1}
+  .rm:active{transform:none;box-shadow:none}
   .hp{position:absolute;left:-9999px;height:0;overflow:hidden}
   button{
     font:inherit;font-weight:800;letter-spacing:.04em;cursor:pointer;border:0;border-radius:12px;
@@ -107,33 +115,19 @@
         <label>Your name
           <input name="name" required maxlength="60" placeholder="Player One">
         </label>
-        <label>Category
-          <select name="category" required>
-            <option value="Main dish">Main dish</option>
-            <option value="Side dish">Side dish</option>
-            <option value="Appetizer / snack">Appetizer / snack</option>
-            <option value="Dessert">Dessert</option>
-            <option value="Drinks">Drinks</option>
-            <option value="Plates / utensils / ice">Plates / utensils / ice</option>
+        <label>Bringing anyone with you?
+          <select name="guests">
+            <option value="0">Just me</option>
+            <option value="1">Me + 1</option>
+            <option value="2">Me + 2</option>
+            <option value="3">Me + 3</option>
+            <option value="4">Me + 4</option>
+            <option value="5">Me + 5 or more</option>
           </select>
         </label>
       </div>
-      <label>What is it?
-        <input name="dish" required maxlength="100" placeholder="Triple-cheese lasagna, no save points">
-      </label>
-      <label>Bringing anyone with you?
-        <select name="guests">
-          <option value="0">Just me</option>
-          <option value="1">Me + 1</option>
-          <option value="2">Me + 2</option>
-          <option value="3">Me + 3</option>
-          <option value="4">Me + 4</option>
-          <option value="5">Me + 5 or more</option>
-        </select>
-      </label>
-      <label>Notes <span style="opacity:.6">(optional: allergens, vegetarian, needs an outlet...)</span>
-        <input name="notes" maxlength="140">
-      </label>
+      <div id="items"></div>
+      <button type="button" id="addItem" class="ghost">+ Add another dish</button>
       <input class="hp" name="website" tabindex="-1" aria-hidden="true">
       <button id="go" type="submit">LOCK IT IN</button>
       <div id="msg" class="msg" role="status"></div>
@@ -283,7 +277,8 @@ function render(entries){
     }
     wrap.appendChild(box);
   });
-  const heads=entries.reduce((n,e)=>n+1+(parseInt(e.guests,10)||0),0);
+  const people=new Set(entries.map(e=>(e.name||'').trim().toLowerCase()).filter(Boolean));
+  const heads=people.size+entries.reduce((n,e)=>n+(parseInt(e.guests,10)||0),0);
   document.getElementById('total').textContent='('+entries.length+' dish'+(entries.length===1?'':'es')+' · '+heads+' '+(heads===1?'person':'people')+' coming)';
 }
 async function refresh(){
@@ -299,21 +294,60 @@ async function saveEntry(e){
   if(!j.ok) throw new Error(j.error||'Save failed');
 }
 
+const MAX_ITEMS=6;
+const itemsBox=document.getElementById('items'), addBtn=document.getElementById('addItem');
+function addItem(){
+  if(itemsBox.children.length>=MAX_ITEMS) return;
+  const d=document.createElement('div'); d.className='item';
+  const lc=document.createElement('label'); lc.textContent='Category';
+  const sel=document.createElement('select'); sel.className='i-cat';
+  CATEGORIES.forEach(c=>{const o=document.createElement('option');o.value=o.textContent=c;sel.appendChild(o)});
+  lc.appendChild(sel);
+  const ld=document.createElement('label'); ld.textContent='What is it?';
+  const dish=document.createElement('input'); dish.className='i-dish'; dish.required=true; dish.maxLength=100;
+  dish.placeholder='Triple-cheese lasagna, no save points'; ld.appendChild(dish);
+  const rm=document.createElement('button'); rm.type='button'; rm.className='rm'; rm.title='Remove this dish'; rm.textContent='×';
+  rm.onclick=()=>{ if(itemsBox.children.length>1){d.remove();sync()} };
+  const ln=document.createElement('label'); ln.className='note'; ln.textContent='Notes (optional: allergens, vegetarian, needs an outlet...)';
+  const note=document.createElement('input'); note.className='i-note'; note.maxLength=140; ln.appendChild(note);
+  d.append(lc,ld,rm,ln); itemsBox.appendChild(d); sync();
+}
+function sync(){
+  addBtn.hidden=itemsBox.children.length>=MAX_ITEMS;
+  [...itemsBox.querySelectorAll('.rm')].forEach(b=>b.hidden=itemsBox.children.length<2);
+}
+addBtn.onclick=addItem; addItem();
+
 document.getElementById('f').addEventListener('submit',async ev=>{
   ev.preventDefault();
   const f=ev.target, msg=document.getElementById('msg'), btn=document.getElementById('go');
   const fd=Object.fromEntries(new FormData(f));
   if(fd.website) return; // honeypot
-  const entry={name:fd.name.trim(),dish:fd.dish.trim(),category:fd.category,notes:(fd.notes||'').trim(),guests:Math.min(5,Math.max(0,parseInt(fd.guests,10)||0))};
-  if(!entry.name||!entry.dish) return;
+  const name=fd.name.trim();
+  let guests=Math.min(5,Math.max(0,parseInt(fd.guests,10)||0));
+  const rows=[...itemsBox.children];
+  if(!name||!rows.length) return;
   btn.disabled=true; msg.className='msg'; msg.textContent='Saving...';
+  let saved=0;
   try{
-    await saveEntry(entry);
-    msg.className='msg ok'; msg.textContent='You\'re on the list. Don\'t flake.';
-    f.reset(); setTimeout(refresh,1500);
+    // One row per dish. The extra-people count goes on the first row only.
+    for(const row of rows){
+      await saveEntry({name,guests,
+        category:row.querySelector('.i-cat').value,
+        dish:row.querySelector('.i-dish').value.trim(),
+        notes:row.querySelector('.i-note').value.trim()});
+      guests=0; saved++;
+      row.remove();
+    }
+    msg.className='msg ok'; msg.textContent="You're on the list"+(rows.length>1?' with '+rows.length+' dishes':'')+". Don't flake.";
+    f.reset(); itemsBox.textContent=''; addItem(); setTimeout(refresh,1500);
   }catch(err){
     msg.className='msg err';
-    msg.textContent=SCRIPT_URL?'Save failed. Try again in a sec.':'Sign-up is not switched on yet. Check back soon.';
+    msg.textContent=!SCRIPT_URL?'Sign-up is not switched on yet. Check back soon.'
+      :(saved?'Saved '+saved+' of '+rows.length+'. The rest are still in the form. Press the button again to retry them.'
+        :'Save failed. Try again in a sec.');
+    if(saved){ f.elements.guests.value='0'; if(!itemsBox.children.length) addItem(); sync(); }
+    refresh();
   }finally{btn.disabled=false}
 });
 
