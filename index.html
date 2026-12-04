@@ -100,10 +100,44 @@
     </div>
   </header>
 
-  <div class="card" style="text-align:center">
+  <div class="card">
     <h2>What are you bringing?</h2>
-    <p class="sub" style="font-size:.95rem">Add your name and dish to the sign-up sheet. The list below updates from it.</p>
-    <a id="sheetBtn" href="#" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none"><button type="button">OPEN THE SIGN-UP SHEET</button></a>
+    <form id="f" autocomplete="off">
+      <div class="row">
+        <label>Your name
+          <input name="name" required maxlength="60" placeholder="Player One">
+        </label>
+        <label>Category
+          <select name="category" required>
+            <option value="Main dish">Main dish</option>
+            <option value="Side dish">Side dish</option>
+            <option value="Appetizer / snack">Appetizer / snack</option>
+            <option value="Dessert">Dessert</option>
+            <option value="Drinks">Drinks</option>
+            <option value="Plates / utensils / ice">Plates / utensils / ice</option>
+          </select>
+        </label>
+      </div>
+      <label>What is it?
+        <input name="dish" required maxlength="100" placeholder="Triple-cheese lasagna, no save points">
+      </label>
+      <label>Bringing anyone with you?
+        <select name="guests">
+          <option value="0">Just me</option>
+          <option value="1">Me + 1</option>
+          <option value="2">Me + 2</option>
+          <option value="3">Me + 3</option>
+          <option value="4">Me + 4</option>
+          <option value="5">Me + 5 or more</option>
+        </select>
+      </label>
+      <label>Notes <span style="opacity:.6">(optional: allergens, vegetarian, needs an outlet...)</span>
+        <input name="notes" maxlength="140">
+      </label>
+      <input class="hp" name="website" tabindex="-1" aria-hidden="true">
+      <button id="go" type="submit">LOCK IT IN</button>
+      <div id="msg" class="msg" role="status"></div>
+    </form>
   </div>
 
   <div class="card">
@@ -173,7 +207,8 @@ function buildSky(){
 /* ===== DATA LAYER ===== */
 // The list lives in a Google Sheet (shared: anyone with the link can view).
 const SHEET_ID='1JRUB5nhbreeYRPF7q88bsRz3xJvAM-6PLIXQPiSwlxw';
-const SHEET_EDIT='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/edit';
+// Paste the Apps Script web app URL here (see SETUP.md). It adds guests' rows to the sheet.
+const SCRIPT_URL='';
 const SHEET_CSV='https://docs.google.com/spreadsheets/d/'+SHEET_ID+'/gviz/tq?tqx=out:csv&gid=0';
 
 function parseCSV(t){
@@ -256,7 +291,32 @@ async function refresh(){
   catch(e){document.getElementById('cats').textContent='Could not load the list. Try refreshing.'}
 }
 
-document.getElementById('sheetBtn').href=SHEET_EDIT;
+async function saveEntry(e){
+  if(!SCRIPT_URL) throw new Error('not connected');
+  // text/plain avoids a CORS preflight, which Apps Script does not handle
+  const r=await fetch(SCRIPT_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(e)});
+  const j=await r.json();
+  if(!j.ok) throw new Error(j.error||'Save failed');
+}
+
+document.getElementById('f').addEventListener('submit',async ev=>{
+  ev.preventDefault();
+  const f=ev.target, msg=document.getElementById('msg'), btn=document.getElementById('go');
+  const fd=Object.fromEntries(new FormData(f));
+  if(fd.website) return; // honeypot
+  const entry={name:fd.name.trim(),dish:fd.dish.trim(),category:fd.category,notes:(fd.notes||'').trim(),guests:Math.min(5,Math.max(0,parseInt(fd.guests,10)||0))};
+  if(!entry.name||!entry.dish) return;
+  btn.disabled=true; msg.className='msg'; msg.textContent='Saving...';
+  try{
+    await saveEntry(entry);
+    msg.className='msg ok'; msg.textContent='You\'re on the list. Don\'t flake.';
+    f.reset(); setTimeout(refresh,1500);
+  }catch(err){
+    msg.className='msg err';
+    msg.textContent=SCRIPT_URL?'Save failed. Try again in a sec.':'Sign-up is not switched on yet. Check back soon.';
+  }finally{btn.disabled=false}
+});
+
 buildSky(); refresh(); setInterval(refresh,60000);
 </script>
 </body>
