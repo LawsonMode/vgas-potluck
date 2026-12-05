@@ -191,7 +191,7 @@ function buildSky(){
     d.style.setProperty('--dy',(Math.random()*160-80)+'px');
     d.style.setProperty('--r0',(Math.random()*40-20)+'deg');
     d.style.setProperty('--r1',(Math.random()*40-20)+'deg');
-    d.style.animation=`drift ${14+Math.random()*16}s ease-in-out ${-Math.random()*20}s infinite`;
+    d.style.animation=`drift ${6+Math.random()*6}s ease-in-out ${-Math.random()*20}s infinite`;
     if(it.img){const im=document.createElement('img');im.src=it.img;im.alt='';d.appendChild(im);}
     else d.innerHTML=it.svg;
     sky.appendChild(d);
